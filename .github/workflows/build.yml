@@ -1,14 +1,18 @@
-name: Build APK
+name: Build & Release APK
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     steps:
       - uses: actions/checkout@v4
@@ -19,14 +23,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # GitHub ubuntu-latest runner 自带 Android SDK，无需 setup-android
-      # （android-actions/setup-android@v3 偶发网络失败）
+      # GitHub ubuntu-latest 自带 Android SDK
       - name: Show Android SDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           ls "$ANDROID_HOME/platforms" 2>/dev/null || true
-          ls "$ANDROID_HOME/build-tools" 2>/dev/null || true
 
       - name: Cache Gradle
         uses: actions/cache@v4
@@ -37,18 +38,16 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
-      # ---------- sherpa-onnx AAR ----------
       - name: Download sherpa-onnx AAR
         run: |
           mkdir -p app/libs
           if [ ! -f app/libs/sherpa-onnx-1.13.4.aar ]; then
-            curl -L --retry 3 --max-time 600 \
+            curl -L --retry 3 --max-time 900 \
               -o app/libs/sherpa-onnx-1.13.4.aar \
               https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-1.13.4.aar
           fi
           ls -lh app/libs/
 
-      # ---------- 模型（不进 git，CI 现下）----------
       - name: Cache models
         uses: actions/cache@v4
         with:
@@ -58,35 +57,30 @@ jobs:
       - name: Download models
         run: |
           M=app/src/main/assets/models
-          mkdir -p "$M"
-          cd "$M"
+          mkdir -p "$M"; cd "$M"
 
-          # KWS 唤醒词模型（14MB）
           if [ ! -d kws-wenetspeech-mobile ]; then
-            curl -L --retry 3 --max-time 600 -o kws.tar.bz2 \
+            curl -L --retry 3 --max-time 900 -o kws.tar.bz2 \
               https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile.tar.bz2
             tar xjf kws.tar.bz2
             mv sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile kws-wenetspeech-mobile
             rm -f kws.tar.bz2
           fi
 
-          # ASR 流式识别（约 234MB）
           if [ ! -d sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20 ]; then
-            curl -L --retry 3 --max-time 1800 -o asr.tar.bz2 \
+            curl -L --retry 3 --max-time 2400 -o asr.tar.bz2 \
               https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
             tar xjf asr.tar.bz2
             rm -f asr.tar.bz2
           fi
 
-          # TTS kokoro int8 中英双语（约 175MB）
           if [ ! -d kokoro-int8-multi-lang-v1_1 ]; then
-            curl -L --retry 3 --max-time 1800 -o tts.tar.bz2 \
+            curl -L --retry 3 --max-time 2400 -o tts.tar.bz2 \
               https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2
             tar xjf tts.tar.bz2
             rm -f tts.tar.bz2
           fi
 
-          # VAD + 语音增强
           [ -f silero_vad.onnx ] || curl -L --retry 3 -o silero_vad.onnx \
             https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
           [ -f gtcrn_simple.onnx ] || curl -L --retry 3 -o gtcrn_simple.onnx \
@@ -94,19 +88,65 @@ jobs:
 
           du -sh * | sort -h
 
-      - name: Build debug APK
+      - name: Generate debug keystore
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore ~/.android/debug.keystore \
+              -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          ls -l ~/.android/debug.keystore
+
+      - name: Build release APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace || \
+          ./gradlew assembleDebug  --no-daemon --stacktrace
 
-      - name: Upload APK
+      - name: Locate APK
+        id: apk
+        run: |
+          F=$(find app/build/outputs/apk -name '*.apk' | head -1)
+          echo "path=$F" >> $GITHUB_OUTPUT
+          ls -lh "$F"
+          echo "APK=$(basename $F)" >> $GITHUB_ENV
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: voice-assistant-debug
-          path: app/build/outputs/apk/debug/*.apk
-          retention-days: 30
+          name: apk
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: 7
+          compression-level: 0
+
+      # ---------- 发布正式版 ----------
+      - name: Create Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: 车机语音助手 v1.0.${{ github.run_number }}
+          body: |
+            ## 车机语音助手
+
+            基于 sherpa-onnx 的离线语音助手，支持 VAD / ASR / TTS / 唤醒词全本地运行。
+
+            - 构建时间: ${{ github.event.repository.updated_at }}
+            - 提交: ${{ github.sha }}
+
+            ### 安装
+            ```
+            adb install -r ${{ env.APK }}
+            ```
+          files: ${{ steps.apk.outputs.path }}
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Show APK info
         if: always()
-        run: |
-          ls -lh app/build/outputs/apk/debug/ 2>/dev/null || echo "no apk"
+        run: ls -lh app/build/outputs/apk/*/*.apk 2>/dev/null || echo "no apk"
