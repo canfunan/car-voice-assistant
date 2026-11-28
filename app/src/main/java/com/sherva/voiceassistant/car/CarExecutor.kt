@@ -121,7 +121,7 @@ object CarExecutor {
     /**
      * 点播。酷我必须用 startActivity，用 sendBroadcast 会静默失败（实测 result=0 不切歌）。
      */
-    private fun play(ctx: Context, song: String, singer: String): String {
+    private fun play(ctx: Context, song: String, singer: String): String? {
         if (song.isBlank() && singer.isBlank()) {
             mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY)
             return null
@@ -140,7 +140,7 @@ object CarExecutor {
                 true
             }.getOrElse { false }
             if (ok) {
-                return if (singer.isNotBlank()) "正在播放$singer的$song" else "正在播放$song"
+                return if (singer.isNotBlank()) "正在播放${singer}的${song}" else "正在播放$song"
             }
         }
 

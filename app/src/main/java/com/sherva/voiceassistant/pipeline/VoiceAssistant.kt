@@ -443,9 +443,13 @@ class VoiceAssistant(
         broadcast { it.onAssistantComplete(reply) }
         withContext(Dispatchers.Main) {
             suspendCancellableCoroutine<Unit> { cont ->
-                tts.speak(reply, config.ttsSid, config.ttsSpeed) {
-                    if (cont.isActive) cont.resume(Unit)
-                }
+                tts.speak(
+                    text = reply,
+                    sid = config.ttsSid,
+                    speed = config.ttsSpeed,
+                    onComplete = { if (cont.isActive) cont.resume(Unit) { } },
+                )
+                cont.invokeOnCancellation { tts.stop() }
             }
         }
         return true
