@@ -202,4 +202,36 @@
     <string name="err_kws_load">唤醒词模型加载失败：%1$s</string>
     <string name="err_llm_call">LLM 调用失败：%1$s</string>
     <string name="err_close">关闭</string>
+    <!-- 应用名 -->
+    <string name="app_name">车机语音助手</string>
+    <string name="default_baseurl">http://127.0.0.1:8988/v1</string>
+    <string name="default_model">deepseek-v4-flash</string>
+
+    <!-- 设置项显示名 -->
+    <string name="pref_app_language">界面语言</string>
+    <string name="pref_llm_baseurl">LLM 接口地址</string>
+    <string name="pref_llm_apikey">LLM API Key</string>
+    <string name="pref_llm_model">LLM 模型</string>
+    <string name="pref_llm_system">系统提示词（语音）</string>
+    <string name="pref_llm_system_text">系统提示词（文字）</string>
+    <string name="pref_tts_engine">TTS 引擎</string>
+    <string name="pref_tts_sid">TTS 音色</string>
+    <string name="pref_tts_speed">TTS 语速</string>
+    <string name="pref_voice_preview">试听音色</string>
+    <string name="pref_wake_word">唤醒词</string>
+    <string name="pref_wake_word_idle_sec">唤醒待机时长</string>
+    <string name="pref_wake_grace_sec">唤醒后聆听宽限</string>
+    <string name="pref_kws_confirm_window_sec">唤醒二次确认窗口</string>
+    <string name="pref_kws_confirm_ds">唤醒二次确认（分秒）</string>
+    <string name="pref_kws_ns">唤醒降噪</string>
+    <string name="pref_kws_gtcrn">人声增强</string>
+    <string name="pref_kws_sco">蓝牙耳机麦克风</string>
+    <string name="pref_endpoint_silence">说完判定延时</string>
+    <string name="pref_cooldown_ms">播报后冷却</string>
+    <string name="pref_mic_gain">麦克风增益</string>
+    <string name="pref_global_aec">全局回声消除</string>
+    <string name="pref_pause_music">聆听时暂停音乐</string>
+    <string name="pref_floating_ball">悬浮球</string>
+    <string name="pref_keep_screen_on">保持屏幕常亮</string>
+
 </resources>

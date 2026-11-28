@@ -78,7 +78,7 @@
 
         <service
             android:name=".media.MediaListenerService"
-            android:label="Argus Media Control"
+            android:label="车机媒体控制"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="true">
             <intent-filter>
