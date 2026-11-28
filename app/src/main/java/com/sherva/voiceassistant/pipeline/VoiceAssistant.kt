@@ -95,6 +95,8 @@ class VoiceAssistant(
         /** 图片内联：消息中的本地图片转 base64 image_url 发送（vision LLM 直接看图）。
          *  false=路径模式（agent 用 read 工具读）。 */
         val inlineImage: Boolean = false,
+        /** ★ 车机指令：开启后「导航到X」「播放X」等指令走本地执行（不消耗 LLM token） */
+        val carControlEnabled: Boolean = true,
     )
 
     interface Listener {
@@ -398,9 +400,55 @@ class VoiceAssistant(
             AppLog.i("VA", "收到 final: \"$text\"")
             asr.stop()
             broadcast { it.onUserText(text) }
+
+            // ★ 先试本地车机指令（导航/音乐/音量），命中就直接执行并播报，
+            //   不走 LLM。未命中才回落给大模型闲聊。
+            if (tryLocalCarCommand(text)) {
+                active = false
+                // 播报完回到唤醒词待命
+                if (config.enableWakeWord) enterWakeWordMode()
+                return@launch
+            }
+
             history += LlmClient.Message.user(text)
             handleLlmTurn()
         }
+    }
+
+    /**
+     * 尝试把文本当作车机指令执行。
+     * @return true 表示已处理（不需要再交给 LLM）
+     */
+    private suspend fun tryLocalCarCommand(text: String): Boolean {
+        if (!config.carControlEnabled) return false
+
+        val cmd = com.sherva.voiceassistant.car.CarCommand.parse(text) ?: return false
+        AppLog.i("VA", "本地车机指令: $cmd")
+
+        // 执行前压低音乐（点播类除外，避免刚暂停又被播放打断）
+        val isPlay = cmd is com.sherva.voiceassistant.car.CarCommand.MusicPlay
+        if (!isPlay) pauseMusic()
+
+        val reply = withContext(Dispatchers.Main) {
+            com.sherva.voiceassistant.car.CarExecutor.execute(appContext, cmd)
+        }
+
+        if (reply.isNullOrBlank()) {
+            // 无需播报（如切歌、调音量），直接结束
+            return true
+        }
+
+        // 播报执行结果（TTS 是回调式，用 suspendCancellableCoroutine 包成挂起）
+        broadcast { it.onAssistantDelta(reply) }
+        broadcast { it.onAssistantComplete(reply) }
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                tts.speak(reply, config.ttsSid, config.ttsSpeed) {
+                    if (cont.isActive) cont.resume(Unit)
+                }
+            }
+        }
+        return true
     }
 
     /**
